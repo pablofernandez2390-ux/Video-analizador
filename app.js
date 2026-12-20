@@ -195,7 +195,7 @@ async function pantallaInicio() {
       <span class="meta">${vs.length} video${vs.length === 1 ? '' : 's'}${pend ? ` · ${pend} sin resumen` : ''}</span></a>`;
   }).join('');
   app.innerHTML = cabecera('Mis investigaciones', { menu: 'menuGeneral' }) +
-    `<main>${invs.length ? tarjetas : '<p class="vacio">Todavía no tenés ninguna investigación.<br>Creá la primera con el botón de abajo.</p>'}</main>
+    `<main>${esInstalada() ? '' : `<div class="aviso"><strong>Instalá la app</strong><br>Sin instalar no aparece en el menú Compartir de YouTube.<div class="fila"><button class="btn primario" data-a="instalar">📲 Instalar app</button></div></div>`}${invs.length ? tarjetas : '<p class="vacio">Todavía no tenés ninguna investigación.<br>Creá la primera con el botón de abajo.</p>'}</main>
     <div class="barra"><button class="btn primario" data-a="nuevaInv">＋ Nueva investigación</button></div>`;
 }
 
@@ -396,6 +396,40 @@ async function terminarCompartido(invId) {
   }
 }
 
+/* ---------- Instalación como app ---------- */
+let promptInstalacion = null;
+const esInstalada = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); promptInstalacion = e; });
+window.addEventListener('appinstalled', () => { promptInstalacion = null; if (/^#?\/?$/.test(location.hash)) route(); });
+async function diagnosticoInstalacion() {
+  const filas = [];
+  const ok = (b, t) => filas.push(`<li>${b ? '✅' : '❌'} ${esc(t)}</li>`);
+  ok(location.protocol === 'https:', 'La página se abre por https');
+  let man = null, murl = '';
+  try {
+    const l = document.querySelector('link[rel=manifest]');
+    murl = new URL(l.getAttribute('href'), location.href).href;
+    const r = await fetch(murl, { cache: 'no-store' });
+    ok(r.ok, 'El manifest se descarga (' + r.status + ')');
+    man = await r.json();
+  } catch (e) { ok(false, 'No se pudo leer el manifest'); }
+  if (man) {
+    const start = new URL(man.start_url || '.', murl);
+    const scope = new URL(man.scope || '.', murl);
+    ok(start.pathname.startsWith(scope.pathname), 'start_url está dentro del scope (' + start.pathname + ')');
+    ok(location.pathname.startsWith(scope.pathname), 'Esta página está dentro del scope (' + scope.pathname + ')');
+    ok((man.icons || []).some(i => /192/.test(i.sizes)) && (man.icons || []).some(i => /512/.test(i.sizes)), 'Tiene íconos de 192 y 512');
+    for (const i of man.icons || []) {
+      try { const r = await fetch(new URL(i.src, murl), { cache: 'no-store' }); if (!r.ok) ok(false, 'Falta el ícono ' + i.src); } catch (e) { ok(false, 'Falta el ícono ' + i.src); }
+    }
+  }
+  ok(!!(navigator.serviceWorker && navigator.serviceWorker.controller), 'El service worker está activo en esta página (si no, recargá una vez)');
+  ok(!esInstalada(), 'Se está usando en el navegador (no como app ya instalada)');
+  ok(!!promptInstalacion, 'Chrome ofreció instalarla');
+  aviso('Estado de la instalación', `<ul style="padding-left:1.1em;margin:0 0 10px">${filas.join('')}</ul>
+    <p class="ayuda">Si todo está ✅ salvo el último punto, Chrome ya la considera instalada o pospuso la oferta. Buscá el ícono “Investigación” en el cajón de apps, o borrá los datos del sitio en Chrome y recargá.</p>`);
+}
+
 /* ---------- Acciones (clics) ---------- */
 const acciones = {
   async nuevaInv() {
@@ -420,12 +454,21 @@ const acciones = {
     if (dup) aviso('Ya estaba guardado', '<p>Ese enlace ya estaba en esta investigación.</p>');
     videoActual = ''; location.hash = '#/video/' + v.id;
   },
+  async instalar() {
+    if (promptInstalacion) {
+      const p = promptInstalacion; promptInstalacion = null;
+      p.prompt();
+      try { await p.userChoice; } catch (e) { /* nada */ }
+    } else diagnosticoInstalacion();
+  },
+  diagnostico() { diagnosticoInstalacion(); },
   tab(d) { tabActual = d.t; route(); },
   abrirDesde(d) { videoActual = ''; tabActual = d.t; },
   menuGeneral() {
     hoja('Opciones', [
       { texto: '💾 Guardar copia de todo (exportar)', fn: exportar },
       { texto: '📂 Cargar una copia (importar)', fn: () => $('#fileImp').click() },
+      ...(esInstalada() ? [] : [{ texto: '📲 Instalar app', fn: () => acciones.instalar() }, { texto: '🔧 ¿Por qué no se instala?', fn: diagnosticoInstalacion }]),
       { texto: 'ℹ️ Cómo guardar videos desde otras apps', fn: () => aviso('Cómo guardar videos', '<p>Instalá esta app (menú del navegador → Instalar app). Después, en YouTube u otra red, tocá <strong>Compartir</strong> y elegí <strong>Investigación</strong> en la lista de apps. Vas a poder elegir en qué investigación guardarlo.</p><p>Tus datos quedan solo en este teléfono. Hacé copias de vez en cuando.</p>') }
     ]);
   },
