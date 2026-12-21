@@ -269,8 +269,11 @@ async function pantallaVideo(id) {
   const v = await get('videos', id);
   if (!v) { location.hash = '#/'; return; }
   if (videoActual !== id) { videoActual = id; tabActual = 'resumen'; }
+  // Los Shorts son verticales. El alto se fija al abrir, para que no cambie cuando aparece el teclado.
+  const vertical = /\/shorts\//.test(v.url);
+  const anchoV = Math.round(Math.min(window.innerHeight * 0.6, 600) * 9 / 16);
   const reproductor = v.ytId
-    ? `<div class="video-wrap"><iframe id="ytf" src="https://www.youtube-nocookie.com/embed/${esc(v.ytId)}?enablejsapi=1&playsinline=1&rel=0" title="Video" allow="accelerometer; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`
+    ? `<div class="video-wrap${vertical ? ' vertical' : ''}"${vertical ? ` style="max-width:${anchoV}px"` : ''}><iframe id="ytf" src="https://www.youtube-nocookie.com/embed/${esc(v.ytId)}?enablejsapi=1&playsinline=1&rel=0" title="Video" allow="accelerometer; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`
     : `<div class="sin-embed"><span>${esc(v.plataforma)}: esta red no permite verlo dentro de la app.</span></div>`;
   app.innerHTML = cabecera(v.titulo, { volver: '#/inv/' + v.invId, menu: 'menuVideo', sub: v.plataforma }) +
     `<main>${reproductor}
@@ -309,7 +312,7 @@ async function pintarTabVideo() {
   } else {
     const t = tabActual;
     const ayudas = {
-      resumen: ['Resumen con tus palabras', '¿Qué dice este video? Escribilo sin copiar y pegar: si lo decís vos, después lo encontrás.'],
+      resumen: ['¿Qué dice el video?', 'Resumilo con tus palabras, sin opinar todavía. Tu opinión va en el cuadro de abajo.'],
       afirmacion: ['Una afirmación del video', 'Una sola idea que el video da por cierta. Luego marcás tu postura.'],
       comentario: ['Mi comentario', '¿Qué pensás vos de esto? No se puede editar después: si cambiás de opinión, agregá otro.']
     }[t];
@@ -318,6 +321,7 @@ async function pintarTabVideo() {
       <div class="acc-ent"><button class="btn chico" data-a="entradaAlDoc" data-id="${e.id}">📄 Al documento</button></div></article>`).join('');
     cuerpo = `<form class="nuevo" data-f="entrada">
       <label>${ayudas[0]}<small>${ayudas[1]}</small><textarea name="texto" required></textarea></label>
+      ${t === 'resumen' ? '<label>¿Qué opino yo?<small>Opcional. Se guarda aparte, en Comentarios, para que nunca se confunda con lo que dice el video.</small><textarea name="opinion"></textarea></label>' : ''}
       ${t === 'afirmacion' ? `<fieldset><legend>Mi postura</legend>
         <label class="radio"><input type="radio" name="postura" value="acuerdo" checked><span>De acuerdo</span></label>
         <label class="radio"><input type="radio" name="postura" value="duda"><span>Con dudas</span></label>
@@ -384,6 +388,8 @@ const origenDe = (v, e) => ({ videoId: v.id, titulo: v.titulo, url: v.url, ytId:
 const pieCaptura = (c, v) => 'Captura de «' + (v ? v.titulo : 'un video') + '»' + (typeof c.t === 'number' ? ' (minuto ' + fmtT(c.t) + ')' : '');
 const bloqueImagen = (c, v) => ({ id: uid(), t: 'img', blob: c.blob, pie: pieCaptura(c, v), origen: v ? { videoId: v.id, titulo: v.titulo, url: v.url, ytId: v.ytId, t: typeof c.t === 'number' ? c.t : null } : null });
 const bloqueCita = (e, v) => ({ id: uid(), t: 'q', texto: e.texto, origen: origenDe(v, e) });
+/* Quién habla en una nota del documento: el video o vos. Los comentarios son siempre tuyos, salvo que lo cambies. */
+const esMio = b => b.quien ? b.quien === 'yo' : !!(b.origen && b.origen.tipo === 'comentario');
 const autoTam = t => { t.style.height = 'auto'; t.style.height = Math.max(56, t.scrollHeight + 2) + 'px'; };
 
 function htmlBloque(b, i, n) {
@@ -398,10 +404,15 @@ function htmlBloque(b, i, n) {
       <label>Pie de imagen<input data-pie data-i="${i}" value="${esc(b.pie || '')}" autocomplete="off"></label>`;
   } else {
     const o = b.origen;
-    const fuente = b.t === 'q' && o ? `<p class="fuente">${esc((TIPOS[o.tipo] || 'Nota') + (o.postura ? ' · ' + POSTURAS[o.postura] : ''))} — «${esc(o.titulo)}»</p>` : '';
+    const mio = b.t === 'q' && esMio(b);
+    const fuente = b.t === 'q' && o ? `<div class="quien" role="group" aria-label="¿Quién lo dice?">
+        <button data-a="bQuien" data-i="${i}" data-q="video" aria-pressed="${!mio}">Lo dice el video</button>
+        <button data-a="bQuien" data-i="${i}" data-q="yo" aria-pressed="${mio}">Lo opino yo</button></div>
+      <p class="fuente">${mio ? 'Sobre' : esc((TIPOS[o.tipo] || 'Nota') + (o.postura ? ' · ' + POSTURAS[o.postura] : '')) + ' —'} «${esc(o.titulo)}»</p>` : '';
     cuerpo = `${fuente}<textarea data-t data-i="${i}" aria-label="${NOMBRES_BLOQUE[b.t]}" ${b.t === 'h' ? 'class="tit"' : ''}>${esc(b.texto)}</textarea>`;
   }
-  return `<section class="bloque b-${b.t}" data-i="${i}"><div class="bhead"><span class="btag">${NOMBRES_BLOQUE[b.t]}</span>${ctl}</div>${cuerpo}</section>`;
+  const propia = b.t === 'q' && esMio(b);
+  return `<section class="bloque b-${b.t}${propia ? ' mia' : ''}" data-i="${i}"><div class="bhead"><span class="btag">${propia ? 'Mi opinión' : NOMBRES_BLOQUE[b.t]}</span>${ctl}</div>${cuerpo}</section>`;
 }
 function pintarBloques(enfocar) {
   const cont = $('#bloques');
@@ -447,7 +458,7 @@ async function elegirNota() {
   const d = $('#dlg');
   const items = [];
   vids.forEach(v => ents.filter(e => e.videoId === v.id).sort((a, b) => a.fecha - b.fecha).forEach(e => items.push({ v, e })));
-  d.innerHTML = `<h2>Traer una nota</h2><p class="ayuda">Tocá las que quieras agregar al documento. Quedan como cita, con el video de origen.</p>
+  d.innerHTML = `<h2>Traer una nota</h2><p class="ayuda">Tocá las que quieras agregar al documento. Los resúmenes y afirmaciones quedan como dichos por el video; tus comentarios, como opinión tuya.</p>
     <div class="picker">${items.length ? items.map((it, k) => `<button class="btn pick" data-k="${k}"><span class="meta">${esc(TIPOS[it.e.tipo])}${it.e.postura ? ' · ' + esc(POSTURAS[it.e.postura]) : ''} — ${esc(it.v.titulo)}</span><span>${esc(it.e.texto.length > 150 ? it.e.texto.slice(0, 150) + '…' : it.e.texto)}</span></button>`).join('') : '<p class="vacio">Todavía no hay notas en esta investigación.</p>'}</div>
     <div class="fila"><button class="btn primario" data-c>Listo</button></div>`;
   d.onclose = null; d.oncancel = null;
@@ -488,36 +499,41 @@ async function armarBorrador() {
   const ents = await porIndice('entradas', 'inv', invId);
   const nuevos = [];
   vids.forEach(v => {
-    const rs = ents.filter(e => e.videoId === v.id && e.tipo === 'resumen').sort((a, b) => a.fecha - b.fecha);
+    const de = t => ents.filter(e => e.videoId === v.id && e.tipo === t).sort((a, b) => a.fecha - b.fecha);
+    const rs = [...de('resumen'), ...de('comentario')];   // primero lo que dice el video, después lo que opinás vos
     if (!rs.length) return;
     nuevos.push({ id: uid(), t: 'h', texto: v.titulo });
     rs.forEach(e => nuevos.push(bloqueCita(e, v)));
   });
-  if (!nuevos.length) { aviso('No hay resúmenes', '<p>Todavía no escribiste resúmenes en esta investigación. Cuando los tengas, este botón los junta en un borrador.</p>'); return; }
-  if (!confirm('Se agregan ' + nuevos.length + ' bloques al final del documento (un título por video con sus resúmenes). Lo que ya escribiste no se toca. ¿Seguir?')) return;
+  if (!nuevos.length) { aviso('No hay notas', '<p>Todavía no escribiste resúmenes ni comentarios en esta investigación. Cuando los tengas, este botón los junta en un borrador.</p>'); return; }
+  if (!confirm('Se agregan ' + nuevos.length + ' bloques al final del documento (un título por video, con tus resúmenes y opiniones). Lo que ya escribiste no se toca. ¿Seguir?')) return;
   await anadirADoc(invId, nuevos);
   avisar('Borrador armado');
 }
 async function armarModelo(d) {
   const inv = await get('inv', d.invId);
-  const fuentes = [], vistas = new Set();
-  const fuente = o => {
-    if (!o) return null;
+  const fuentes = [], vistas = new Map();
+  const fuente = o => {   // número de la fuente en la lista del final
+    if (!o) return 0;
     const k = o.url || o.titulo;
-    if (!vistas.has(k)) { vistas.add(k); fuentes.push({ titulo: o.titulo, url: o.url }); }
-    return o;
+    if (!vistas.has(k)) { fuentes.push({ titulo: o.titulo, url: o.url }); vistas.set(k, fuentes.length); }
+    return vistas.get(k);
   };
-  const bloques = d.bloques.map(b => {
+  const bloques = d.bloques.filter(b => b.t === 'img' || (b.texto && b.texto.trim())).map(b => {
+    const o = b.origen;
     if (b.t === 'q') {
-      const o = fuente(b.origen);
-      return { t: 'q', texto: b.texto, fuente: o ? { titulo: o.titulo, url: o.url, etiqueta: (TIPOS[o.tipo] || 'Nota') + (o.postura ? ' (' + POSTURAS[o.postura].toLowerCase() + ')' : '') } : null };
+      const n = fuente(o), ref = n ? ' [' + n + ']' : '';
+      if (esMio(b)) return { t: 'o', texto: b.texto, etiqueta: 'Mi opinión' + (n ? ' sobre' + ref : '') };
+      const et = o && o.tipo === 'afirmacion' ? 'Afirmación del video' + ref + (o.postura ? ' · Mi postura: ' + POSTURAS[o.postura].toLowerCase() : '')
+        : 'Lo que dice el video, resumido por mí' + ref;
+      return { t: 'q', texto: b.texto, etiqueta: et };
     }
     if (b.t === 'img') {
-      const o = fuente(b.origen);
-      return { t: 'img', blob: b.blob, pie: b.pie, enlace: o ? urlEn({ ytId: o.ytId, url: o.url }, o.t) : '' };
+      const n = fuente(o);
+      return { t: 'img', blob: b.blob, pie: (b.pie || '') + (n ? (b.pie ? ' ' : '') + '[' + n + ']' : ''), enlace: o ? urlEn({ ytId: o.ytId, url: o.url }, o.t) : '' };
     }
     return { t: b.t, texto: b.texto };
-  }).filter(b => b.t === 'img' || (b.texto && b.texto.trim()));
+  });
   return {
     titulo: d.titulo || (inv ? inv.titulo : 'Documento'),
     subtitulo: inv ? 'Investigación: ' + inv.titulo : '',
@@ -784,7 +800,7 @@ const acciones = {
         docAbierto.titulo = r.titulo; marcarSucio();
         await guardarDocYa(); route();
       } },
-      { texto: '🧱 Armar borrador con mis resúmenes', fn: armarBorrador },
+      { texto: '🧱 Armar borrador con resúmenes y opiniones', fn: armarBorrador },
       { texto: '🗑️ Vaciar el documento', cls: 'peligro', fn: () => {
         if (!docAbierto.bloques.length) return;
         if (!confirm('¿Borrar todo el contenido del documento? Tus notas y capturas de los videos no se tocan. No se puede deshacer.')) return;
@@ -805,6 +821,13 @@ const acciones = {
       { texto: '📝 Word (.docx)', fn: () => exportarDoc('docx') },
       { texto: '📕 PDF', fn: () => exportarDoc('pdf') }
     ]);
+  },
+  bQuien(d) {
+    const b = docAbierto.bloques[+d.i];
+    if (!b || esMio(b) === (d.q === 'yo')) return;
+    b.quien = d.q; marcarSucio(); pintarBloques();
+    const btn = document.querySelector(`section[data-i="${+d.i}"] [data-q="${d.q}"]`);
+    if (btn) btn.focus({ preventScroll: true });
   },
   bSube(d) { moverBloque(+d.i, -1); },
   bBaja(d) { moverBloque(+d.i, 1); },
@@ -914,6 +937,11 @@ app.addEventListener('submit', async e => {
   const reg = { id: uid(), videoId: v.id, invId: v.invId, tipo, texto, fecha: Date.now() };
   if (postura) reg.postura = postura;
   await put('entradas', reg);
+  const opinion = tipo === 'resumen' && f.elements.opinion ? f.elements.opinion.value.trim() : '';
+  if (opinion) {
+    await put('entradas', { id: uid(), videoId: v.id, invId: v.invId, tipo: 'comentario', texto: opinion, fecha: reg.fecha + 1 });
+    avisar('Guardado. Tu opinión quedó en Comentarios');
+  }
   pintarTabVideo();
 });
 app.addEventListener('change', async e => {

@@ -116,3 +116,11 @@ dialog .picker.caps{display:grid}
 #toast.on{opacity:1;transform:translate(-50%,0)}
 @media (prefers-color-scheme:dark){#toast{background:#f1f1f3;color:#121316}}
 @media (prefers-reduced-motion:reduce){#toast{transition:none}}
+
+/* ---- Shorts verticales y quién dice cada cosa ---- */
+.video-wrap.vertical{aspect-ratio:9/16;margin-left:auto;margin-right:auto}
+.quien{display:flex;gap:8px;margin:0 0 8px}
+.quien button{flex:1;min-height:48px;padding:6px 8px;border:2px solid var(--bord);border-radius:12px;background:var(--bg);color:var(--fg);font:inherit;font-size:.9rem;font-weight:600;cursor:pointer}
+.quien button[aria-pressed="true"]{background:var(--acc);border-color:var(--acc);color:var(--acc-fg)}
+.quien button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.b-q.mia{border-left-color:var(--ok)}

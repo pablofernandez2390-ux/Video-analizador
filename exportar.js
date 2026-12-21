@@ -1,7 +1,7 @@
 'use strict';
 /* Exportar el documento maestro a Word (.docx) y a PDF.
    Recibe un "modelo" ya armado por app.js:
-   { titulo, subtitulo, fecha, bloques:[{t:'h'|'p'|'q'|'img', ...}], fuentes:[{titulo,url}] }  */
+   { titulo, subtitulo, fecha, bloques:[{t:'h'|'p'|'q'|'o'|'img', ...}], fuentes:[{titulo,url}] }  */
 
 const Exportar = (() => {
   const enc = new TextEncoder();
@@ -73,6 +73,7 @@ const Exportar = (() => {
 <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="360" w:after="120"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:color w:val="1F3A6E"/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:pBdr><w:left w:val="single" w:sz="24" w:space="10" w:color="7FA8FF"/></w:pBdr><w:spacing w:after="60"/><w:ind w:left="567"/></w:pPr><w:rPr><w:i/><w:color w:val="333333"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="Fuente"><w:name w:val="Fuente"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:pBdr><w:left w:val="single" w:sz="24" w:space="10" w:color="7FA8FF"/></w:pBdr><w:spacing w:after="200"/><w:ind w:left="567"/></w:pPr><w:rPr><w:color w:val="666666"/><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Opinion"><w:name w:val="Mi opinion"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="60" w:after="40"/></w:pPr><w:rPr><w:b/><w:color w:val="1F3A6E"/><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="Pie"><w:name w:val="Pie de imagen"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="220"/><w:jc w:val="center"/></w:pPr><w:rPr><w:i/><w:color w:val="555555"/><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr></w:style>
 <w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style>
 </w:styles>`;
@@ -86,12 +87,6 @@ const Exportar = (() => {
     const parrafo = (estilo, contenido, pPr) => `<w:p><w:pPr>${estilo ? `<w:pStyle w:val="${estilo}"/>` : ''}${pPr || ''}</w:pPr>${contenido}</w:p>`;
     const enlace = (texto, url) => `<w:hyperlink r:id="${nuevoRel('http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink', url, true)}" w:history="1"><w:r><w:rPr><w:rStyle w:val="Hyperlink"/></w:rPr><w:t xml:space="preserve">${xesc(texto)}</w:t></w:r></w:hyperlink>`;
     const lineas = t => String(t || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-    const lineaFuente = f => {
-      if (!f) return '';
-      let c = run('Fuente: ' + (f.etiqueta ? f.etiqueta + ' — ' : '') + (f.titulo || ''));
-      if (f.url) c += run(' · ') + enlace(f.url, f.url);
-      return parrafo('Fuente', c);
-    };
 
     let cuerpo = parrafo('Title', run(m.titulo));
     cuerpo += parrafo('Subtitle', run(m.subtitulo || '') + (m.fecha ? run((m.subtitulo ? ' · ' : '') + m.fecha) : ''));
@@ -101,8 +96,11 @@ const Exportar = (() => {
       else if (b.t === 'p') lineas(b.texto).forEach(l => { cuerpo += parrafo('', run(l)); });
       else if (b.t === 'q') {
         const ls = lineas(b.texto);
-        ls.forEach((l, i) => { cuerpo += parrafo('Quote', run(l), i === ls.length - 1 && !b.fuente ? '<w:spacing w:after="200"/>' : ''); });
-        cuerpo += lineaFuente(b.fuente);
+        ls.forEach((l, i) => { cuerpo += parrafo('Quote', run(l), i === ls.length - 1 && !b.etiqueta ? '<w:spacing w:after="200"/>' : ''); });
+        if (b.etiqueta) cuerpo += parrafo('Fuente', run(b.etiqueta));
+      } else if (b.t === 'o') {
+        cuerpo += parrafo('Opinion', run(b.etiqueta));
+        lineas(b.texto).forEach(l => { cuerpo += parrafo('', run(l)); });
       } else if (b.t === 'img') {
         const im = await imagenJpeg(b.blob, 1400);
         nImg++;
@@ -123,7 +121,7 @@ const Exportar = (() => {
     }
     if (m.fuentes && m.fuentes.length) {
       cuerpo += parrafo('Heading1', run('Fuentes consultadas'));
-      m.fuentes.forEach((f, i) => { cuerpo += parrafo('', run((i + 1) + '. ' + f.titulo + (f.url ? ' — ' : '')) + (f.url ? enlace(f.url, f.url) : '')); });
+      m.fuentes.forEach((f, i) => { cuerpo += parrafo('', run('[' + (i + 1) + '] ' + f.titulo + (f.url ? ' — ' : '')) + (f.url ? enlace(f.url, f.url) : '')); });
     }
 
     const doc = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -154,7 +152,7 @@ const Exportar = (() => {
   /* ---------- PDF (jsPDF) ---------- */
   const CP1252 = '€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ';
   function limpiarPdf(s) {
-    // Las tipografías estándar del PDF solo cubren el alfabeto latino: lo demás se cambia por "?"
+    // Las tipografías estándar del PDF solo cubren el alfabeto latino: los emojis se quitan y lo demás se cambia por "?"
     let o = '';
     for (const ch of String(s == null ? '' : s)) {
       const c = ch.codePointAt(0);
@@ -163,6 +161,7 @@ const Exportar = (() => {
       else if (c < 32 || c === 127) continue;
       else if (c <= 255 || CP1252.includes(ch)) o += ch;
       else if (c === 0x2192) o += '->';
+      else if (/[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u200D\u20E3\uFE0E\uFE0F]/u.test(ch)) continue;
       else o += '?';
     }
     return o;
@@ -254,12 +253,13 @@ const Exportar = (() => {
         y += 1.5;
       } else if (b.t === 'q') {
         String(b.texto || '').split(/\r?\n/).filter(s => s.trim()).forEach(l => escribir(l, { estilo: 'italic', color: [51, 51, 51], sangria: 4, barra: true, despues: 1.5 }));
-        if (b.fuente) {
-          const f = b.fuente;
-          escribir('Fuente: ' + (f.etiqueta ? f.etiqueta + ' — ' : '') + (f.titulo || ''), { size: 9, color: [102, 102, 102], sangria: 4, barra: true, despues: 0 });
-          if (f.url) escribir(f.url, { size: 9, color: [5, 99, 193], sangria: 4, barra: true, despues: 0, url: f.url });
-        }
+        if (b.etiqueta) escribir(b.etiqueta, { size: 9, color: [102, 102, 102], sangria: 4, barra: true, despues: 0 });
         y += 4;
+      } else if (b.t === 'o') {
+        if (y + 14 > PIE) hoja();
+        escribir(b.etiqueta, { size: 10, estilo: 'bold', color: [31, 58, 110], despues: 0.8 });
+        String(b.texto || '').split(/\r?\n/).filter(s => s.trim()).forEach(l => escribir(l, { despues: 2 }));
+        y += 2;
       } else if (b.t === 'img') {
         const im = b._im;
         const k = Math.min(150 / im.w, 105 / im.h);
@@ -282,8 +282,8 @@ const Exportar = (() => {
       y += 4;
       escribir('Fuentes consultadas', { size: 15, estilo: 'bold', color: [31, 58, 110], despues: 2 });
       m.fuentes.forEach((f, i) => {
-        escribir((i + 1) + '. ' + f.titulo, { size: 10, despues: 0 });
-        if (f.url) escribir(f.url, { size: 9, color: [5, 99, 193], sangria: 4, despues: 2, url: f.url });
+        escribir('[' + (i + 1) + '] ' + f.titulo, { size: 10, despues: 0 });
+        if (f.url) escribir(f.url, { size: 9, color: [5, 99, 193], sangria: 5, despues: 2, url: f.url });
       });
     }
     const n = pdf.getNumberOfPages();

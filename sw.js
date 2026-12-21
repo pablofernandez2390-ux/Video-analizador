@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = 'iv-v2';
+const VERSION = 'iv-v3';
 const SHELL = ['./', 'index.html', 'app.js', 'puente.js', 'exportar.js', 'lib/jspdf.umd.min.js', 'style.css', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 const SHARE_CACHE = 'share-tmp';
 
